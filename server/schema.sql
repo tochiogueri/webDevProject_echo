@@ -1,5 +1,4 @@
 -- ECHO's PostgreSQL database. The server runs this file at startup.
--- Each table has a simple, specific job.
 
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
@@ -22,6 +21,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   duration_ms INTEGER NOT NULL DEFAULT 0
 );
 
+-- Each account can save a catalogue track once.
 CREATE TABLE IF NOT EXISTS favorites (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   track_id BIGINT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
@@ -35,10 +35,11 @@ CREATE TABLE IF NOT EXISTS playlists (
   name VARCHAR(100) NOT NULL,
   description VARCHAR(240) NOT NULL DEFAULT '',
   visibility VARCHAR(10) NOT NULL DEFAULT 'private'
-    CHECK (visibility IN ('public','private')),
+    CHECK (visibility IN ('public', 'private')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Store tracks once per playlist and record who added each one.
 CREATE TABLE IF NOT EXISTS playlist_tracks (
   playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
   track_id BIGINT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
@@ -52,25 +53,27 @@ CREATE TABLE IF NOT EXISTS friend_requests (
   sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status VARCHAR(10) NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending','accepted','declined')),
+    CHECK (status IN ('pending', 'accepted', 'declined')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CHECK (sender_id <> receiver_id),
-  UNIQUE(sender_id, receiver_id)
+  UNIQUE (sender_id, receiver_id)
 );
 
+-- Store each friendship once, with the smaller user ID first.
 CREATE TABLE IF NOT EXISTS friendships (
   user_a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   user_b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (user_a,user_b),
+  PRIMARY KEY (user_a, user_b),
   CHECK (user_a < user_b)
 );
 
+-- The owner lives on playlists. This table records collaborators.
 CREATE TABLE IF NOT EXISTS playlist_members (
   playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (playlist_id,user_id)
+  PRIMARY KEY (playlist_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS playlist_invitations (
@@ -79,11 +82,12 @@ CREATE TABLE IF NOT EXISTS playlist_invitations (
   invitee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   inviter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status VARCHAR(10) NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending','accepted','declined')),
+    CHECK (status IN ('pending', 'accepted', 'declined')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE(playlist_id, invitee_id)
+  UNIQUE (playlist_id, invitee_id)
 );
 
+-- Support the common owner, visibility, account, and recipient lookups.
 CREATE INDEX IF NOT EXISTS idx_playlists_owner ON playlists(owner_id);
 CREATE INDEX IF NOT EXISTS idx_playlists_public ON playlists(visibility);
 CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites(user_id);

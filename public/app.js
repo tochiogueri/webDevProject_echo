@@ -22,6 +22,7 @@ const state = {
 };
 
 
+// Recent searches live in this browser and are reused by Discover.
 function saveRecentSearch(query) {
   const search = query.trim();
 
@@ -90,31 +91,52 @@ const SAMPLE_TRACKS = [
   ['Sample: First Light', 'ECHO Demo', 'Jazz'],
   ['Sample: Bassline', 'ECHO Demo', 'Dance'],
   ['Sample: Daydream', 'ECHO Demo', 'Hip-Hop/Rap']
-].map((song, index) => ({ id: 990000001 + index, title: song[0], artist: song[1], genre: song[2], album: 'Illustrative preview', artwork: '', preview_url: '', duration_ms: 0, demo: true }));
+].map((song, index) => ({
+  id: 990000001 + index,
+  title: song[0],
+  artist: song[1],
+  genre: song[2],
+  album: 'Illustrative preview',
+  artwork: '',
+  preview_url: '',
+  duration_ms: 0,
+  demo: true
+}));
 
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
-function safeUrl(value) { return typeof value === 'string' && /^https:\/\//i.test(value) ? value : ''; }
+function safeUrl(value) {
+  return typeof value === 'string' && /^https:\/\//i.test(value) ? value : '';
+}
 function storeTracks(tracks) {
   for (const t of tracks || []) if (t && t.id) state.tracks.set(Number(t.id), { ...t, id: Number(t.id) });
   return tracks || [];
 }
-function getTrack(id) { return state.tracks.get(Number(id)); }
-function time(ms) { return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`; }
+function getTrack(id) {
+  return state.tracks.get(Number(id));
+}
+function time(ms) {
+  return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+}
 function notify(message, error = false) {
   toastBox.textContent = message;
   toastBox.className = `${error ? 'error ' : ''}show`;
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => toastBox.className = '', 3600);
 }
+// Send API requests with the browser session and turn failed responses into errors.
 async function api(path, options = {}) {
   const isForm = options.body instanceof FormData;
   let response;
   try {
-    response = await fetch(`/api${path}`, { credentials: 'same-origin', ...options,
-      headers: isForm ? options.headers : { 'Content-Type': 'application/json', ...(options.headers || {}) } });
-  } catch { throw new Error('Cannot reach the server. Run npm start and check your database.'); }
+    response = await fetch(`/api${path}`, {
+      credentials: 'same-origin', ...options,
+      headers: isForm ? options.headers : { 'Content-Type': 'application/json', ...(options.headers || {}) }
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Run npm start and check your database.');
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
   return data;
@@ -125,7 +147,9 @@ function loginRequired() {
   notify('Sign in to save music and use your personal space.');
   return true;
 }
-function errorPage(error) { main.innerHTML = `<div class="empty-state"><span>⚠</span><h3>That didn't load</h3><p>${escapeHTML(error.message)}</p><button class="button" data-nav="home">Go home</button></div>`; }
+function errorPage(error) {
+  main.innerHTML = `<div class="empty-state"><span>⚠</span><h3>That didn't load</h3><p>${escapeHTML(error.message)}</p><button class="button" data-nav="home">Go home</button></div>`;
+}
 function sectionHead(title, subtitle = '', action = '') {
   return `<div class="section-title-row"><div><h2>${escapeHTML(title)}</h2>${subtitle ? `<p>${escapeHTML(subtitle)}</p>` : ''}</div>${action}</div>`;
 }
@@ -192,7 +216,9 @@ async function loadView(view = 'home') {
     else if (view === 'connect') await connect();
     else if (view === 'recognize') await recognize();
     else await home();
-  } catch (err) { errorPage(err); }
+  } catch (err) {
+    errorPage(err);
+  }
 }
 
 async function home() {
@@ -240,7 +266,7 @@ async function discover() {
       <div id="discover-results" class="loading-note">Searching...</div></section>`;
   document.querySelector('#genre-filter').value = state.genre;
   document.querySelector('#sort-filter').value = state.sort;
-  
+
   const results = document.querySelector('#discover-results');
 
   if (results) {
@@ -254,12 +280,12 @@ async function searchDiscover() {
   //console.log("ECHO SEARCH FUNCTION IS RUNNING"); 
   const enteredQuery = document.querySelector('#discover-query')?.value.trim() || '';
 
- const selectedGenre =
-  document.querySelector('#genre-filter')?.value || 'all';
+  const selectedGenre =
+    document.querySelector('#genre-filter')?.value || 'all';
 
   const query = enteredQuery || (
-  selectedGenre !== 'all' ? selectedGenre : ''
-);
+    selectedGenre !== 'all' ? selectedGenre : ''
+  );
   state.search = query;
 
   // Only save searches typed by the user
@@ -274,14 +300,18 @@ async function searchDiscover() {
   state.sort = document.querySelector('#sort-filter')?.value || 'relevance';
   const result = document.querySelector('#discover-results');
   if (!result) return;
-  if (!query)
-    { result.innerHTML = '<div class="loading-note">Search for a song or genre to discover music.</div>'; return; }
+  if (!query) {
+    result.innerHTML = '<div class="loading-note">Search for a song or genre to discover music.</div>';
+    return;
+  }
   try {
     const data = await api(`/music/search?q=${encodeURIComponent(query)}&genre=${encodeURIComponent(state.genre)}&sort=${encodeURIComponent(state.sort)}`);
     state.queue = storeTracks(data.tracks);
     if (!data.tracks.length) result.innerHTML = empty('No matches found', 'Try a different keyword or switch the genre filter.', '⌕');
     else result.innerHTML = `<p style="color:#949bad;font-size:11px">${data.tracks.length} results found</p>${trackRows(data.tracks)}`;
-  } catch (e) { result.innerHTML = empty('Search unavailable', e.message, '⚠'); }
+  } catch (e) {
+    result.innerHTML = empty('Search unavailable', e.message, '⚠');
+  }
 }
 
 function playlistCard(p) {
@@ -296,6 +326,7 @@ async function library() {
     <button class="button" data-action="create-playlist">+ New playlist</button></div><div id="library-results"></div>`;
   await refreshLibrary();
 }
+// Load the private library data after the user signs in.
 async function refreshLibrary() {
   const result = document.querySelector('#library-results');
   if (!result) return;
@@ -334,25 +365,36 @@ async function playlistDetail(id) {
     <div class="page-panel">${sectionHead('Tracklist', editable ? 'Add tracks from Discover or the Mix Lab.' : 'Press play to hear a preview.')}${trackRows(data.tracks, { remove: editable })}</div>`;
 }
 
-//DNA dashboard \
+// Listening DNA renders the signed-in account’s music statistics.
 async function dna() {
   main.innerHTML = `${heading('THE SOUNDS THAT MAKE YOU', 'Your music DNA.', 'A personal snapshot of your taste, built from your saved songs and your own playlists.')}
     <div id="dna-content"></div>`;
   const el = document.querySelector('#dna-content');
-  if (!state.user) { el.innerHTML = locked('Discover your music DNA', 'Create an account and save songs to see your real listening preferences.'); return; }
+  if (!state.user) {
+    el.innerHTML = locked('Discover your music DNA', 'Create an account and save songs to see your real listening preferences.');
+    return;
+  }
   const d = await api('/dna');
   const max = Math.max(1, ...d.genres.map(g => g.count));
   //calculate the total number of songs across all genres 
   const totalGenreSongs = d.genres.reduce((total, genre) => total + genre.count, 0);
   //calculate the percentage of each genre
-  const genrePercentages = d.genres.map(genre => ({ name: genre.name, count: genre.count, percentage: totalGenreSongs > 0 ? Math.round((genre.count / totalGenreSongs) * 100) : 0 }));
+  const genrePercentages = d.genres.map(genre => ({
+    name: genre.name,
+    count: genre.count,
+    percentage: totalGenreSongs > 0 ? Math.round((genre.count / totalGenreSongs) * 100) : 0
+  }));
   const topArtist = d.artists[0]?.name || 'Waiting to be discovered';
-  const stats = [ ['SAVED TRACKS', d.totals.favorites], ['PLAYLISTS MADE', d.totals.playlists], ['MUSIC FRIENDS', d.totals.friends] ];
+  const stats = [
+    ['SAVED TRACKS', d.totals.favorites],
+    ['PLAYLISTS MADE', d.totals.playlists],
+    ['MUSIC FRIENDS', d.totals.friends]
+  ];
   //build the genre chart from saved music 
   let chartPosition = 0;
 
   const genreColors = ['#b6f36a', '#aa8cff', '#ff8cba', '#ffc56d', '#70c9ff'];
-  
+
   const chartSegments = genrePercentages.map((genre, index) => {
     const percentage = totalGenreSongs > 0
       ? (genre.count / totalGenreSongs) * 100
@@ -407,12 +449,12 @@ async function dna() {
       <div class="genre-legend-item">
         <span class="genre-dot genre-color-${index % 5}"></span>
         <span class="genre-name">${String(genre.name ?? '').replace(/[&<>"']/g, char => ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;"
-        })[char])}</span>
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char])}</span>
         <strong>${genre.percentage}%</strong>
       </div>
     `).join('')}
@@ -422,9 +464,9 @@ async function dna() {
   </div>
 
     <div class="dna-grid"><div class="page-panel"><h2 class="subheading">Your top genres</h2>
-      ${d.genres.length ? d.genres.map((g, i) => `<div class="bar-item"><div class="bar-title"><strong>${String(i+1).padStart(2,'0')} · ${escapeHTML(g.name)}</strong><span>${g.count} saved</span></div><div class="bar-bg"><div class="bar-fill ${i%2 ? 'alt' : ''}" style="width:${100*g.count/max}%"></div></div></div>`).join('') : '<p class="intro-copy">Save a few tracks to see your genre breakdown.</p>'}</div>
+      ${d.genres.length ? d.genres.map((g, i) => `<div class="bar-item"><div class="bar-title"><strong>${String(i + 1).padStart(2, '0')} · ${escapeHTML(g.name)}</strong><span>${g.count} saved</span></div><div class="bar-bg"><div class="bar-fill ${i % 2 ? 'alt' : ''}" style="width:${100 * g.count / max}%"></div></div></div>`).join('') : '<p class="intro-copy">Save a few tracks to see your genre breakdown.</p>'}</div>
       <div class="page-panel"><h2 class="subheading">Artists on your wavelength</h2>
-      ${d.artists.length ? d.artists.map((a, i) => `<div class="people-row"><div class="profile-bubble">${i+1}</div><div class="people-details"><strong>${escapeHTML(a.name)}</strong><small>${a.count} saved ${a.count === 1 ? 'song' : 'songs'}</small></div><span style="color:var(--lime)">✳</span></div>`).join('') : '<p class="intro-copy">Your favorite artists will show up here.</p>'}</div></div>
+      ${d.artists.length ? d.artists.map((a, i) => `<div class="people-row"><div class="profile-bubble">${i + 1}</div><div class="people-details"><strong>${escapeHTML(a.name)}</strong><small>${a.count} saved ${a.count === 1 ? 'song' : 'songs'}</small></div><span style="color:var(--lime)">✳</span></div>`).join('') : '<p class="intro-copy">Your favorite artists will show up here.</p>'}</div></div>
     <div class="insight"><span class="eyebrow">YOUR MUSIC STORY</span><h3>${d.totals.favorites ? `You're on a ${escapeHTML(d.genres[0]?.name || 'music')} wavelength.` : 'Every great playlist starts with one song.'}</h3>
     <p>${d.totals.favorites ? `Your top artist right now: ${escapeHTML(topArtist)}. Keep exploring and watch your DNA evolve.` : 'Discover your sound, tap the heart on tracks, and come back for the full picture.'}</p><span class="insight-icon">◈</span>
     <button class="button small" data-nav="discover">Find more music ↗</button></div>`;
@@ -436,12 +478,12 @@ const moods = [
   ['chill', '🌙', 'Slow Sundays', 'Breathe. Unwind. Repeat.'],
   ['party', '🪩', 'After Hours', 'Dance first, think later.'],
   ['roadtrip', '🚗', 'Windows Down', 'Soundtrack to anywhere.'],
-  ['throwback', '💿', 'The Throwbacks', 'A little nostalgia.' ]
+  ['throwback', '💿', 'The Throwbacks', 'A little nostalgia.']
 ];
 async function generator() {
   main.innerHTML = `${heading('YOUR PERSONAL DJ', 'Welcome to the Mix Lab.', 'Choose a mood, and ECHO will discover a new playlist using real tracks from the music catalogue.')}
     <div class="page-panel"><div class="mix-head"><h2 class="subheading" style="margin:0">01 / PICK YOUR VIBE</h2><span class="tag">MOOD-BASED GENERATOR</span></div>
-    <div class="mood-grid">${moods.map(([id,icon,name,description]) => `<button class="mood-card ${state.mood === id ? 'selected' : ''}" data-action="mood" data-mood="${id}"><span>${icon}</span><strong>${escapeHTML(name)}</strong><small style="color:#939baa">${escapeHTML(description)}</small></button>`).join('')}</div>
+    <div class="mood-grid">${moods.map(([id, icon, name, description]) => `<button class="mood-card ${state.mood === id ? 'selected' : ''}" data-action="mood" data-mood="${id}"><span>${icon}</span><strong>${escapeHTML(name)}</strong><small style="color:#939baa">${escapeHTML(description)}</small></button>`).join('')}</div>
     <button class="button" data-action="generate">✳ Generate my mix <span>↗</span></button></div>
     <div id="generated-result" style="margin-top:24px"></div>`;
   if (state.generated) showGenerated();
@@ -461,7 +503,9 @@ async function makeMix() {
   try {
     state.generated = await api(`/music/generate?mood=${encodeURIComponent(state.mood)}`);
     showGenerated();
-  } catch (e) { if (el) el.innerHTML = empty('Could not make that mix', e.message, '⚠'); }
+  } catch (e) {
+    if (el) el.innerHTML = empty('Could not make that mix', e.message, '⚠');
+  }
 }
 
 async function connect() {
@@ -473,7 +517,7 @@ async function connect() {
   if (state.user) await refreshFriends();
   try {
     const data = await api('/playlists/public');
-    document.querySelector('#public-playlists').innerHTML = data.playlists.length ? data.playlists.slice(0,6).map(playlistCard).join('') : empty('The community is just warming up', 'Make a public playlist and it will appear here.', '✳');
+    document.querySelector('#public-playlists').innerHTML = data.playlists.length ? data.playlists.slice(0, 6).map(playlistCard).join('') : empty('The community is just warming up', 'Make a public playlist and it will appear here.', '✳');
   } catch { /* The page still works without public playlists. */ }
 }
 async function searchUsers() {
@@ -513,8 +557,12 @@ async function recognize() {
       document.querySelector('#record-button').disabled = true;
       document.querySelector('#audio-upload').disabled = true;
     } else if (el) el.textContent = 'Recognition ready. You will be asked for microphone permission.';
-  } catch (err) { const el = document.querySelector('#record-status'); if (el) el.textContent = err.message; }
+  } catch (err) {
+    const el = document.querySelector('#record-status');
+    if (el) el.textContent = err.message;
+  }
 }
+// Send the recorded clip to the server for recognition.
 async function recognizeAudio(blob, filename = 'recording.webm') {
   if (loginRequired()) return;
   const el = document.querySelector('#recognition-result');
@@ -527,7 +575,9 @@ async function recognizeAudio(blob, filename = 'recording.webm') {
     state.queue = storeTracks(response.tracks);
     el.innerHTML = `<div class="page-panel recognition-result"><div class="eyebrow">WE FOUND YOUR SONG</div><h2 class="page-heading" style="font-size:30px">${escapeHTML(response.match.title)}</h2><p class="intro-copy">${escapeHTML(response.match.artist)}${response.match.album ? ` · ${escapeHTML(response.match.album)}` : ''}</p>
     ${response.tracks.length ? trackRows(response.tracks.slice(0, 3)) : '<p class="intro-copy">Recognition succeeded, but this song was not found in the searchable iTunes catalogue.</p>'}</div>`;
-  } catch (error) { el.innerHTML = empty('Could not identify the song', error.message, '⚠'); }
+  } catch (error) {
+    el.innerHTML = empty('Could not identify the song', error.message, '⚠');
+  }
 }
 async function startRecording() {
   if (loginRequired()) return;
@@ -539,28 +589,47 @@ async function startRecording() {
     const recorder = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
     state.recorder = recorder;
     const chunks = [];
-    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    recorder.ondataavailable = e => {
+      if (e.data.size) chunks.push(e.data);
+    };
     recorder.onstop = () => {
       stream.getTracks().forEach(t => t.stop()); state.microphoneStream = null;
       const button = document.querySelector('#record-button');
-      if (button) { button.textContent = '◉ Start listening'; button.dataset.action = 'record-start'; }
+      if (button) {
+        button.textContent = '◉ Start listening';
+        button.dataset.action = 'record-start';
+      }
       document.querySelector('#recognize-orb')?.classList.remove('listening');
       if (chunks.length) recognizeAudio(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), 'clip.webm');
     };
     recorder.start();
     document.querySelector('#recognize-orb')?.classList.add('listening');
     const button = document.querySelector('#record-button');
-    if (button) { button.textContent = '■ Stop and identify'; button.dataset.action = 'record-stop'; }
+    if (button) {
+      button.textContent = '■ Stop and identify';
+      button.dataset.action = 'record-stop';
+    }
     const status = document.querySelector('#record-status');
     if (status) status.textContent = 'Recording... stop anytime, or wait 12 seconds.';
-    setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, 12000);
-  } catch { notify('Microphone access was blocked. You can upload an audio file instead.', true); }
+    setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop();
+    }, 12000);
+  } catch {
+    notify('Microphone access was blocked. You can upload an audio file instead.', true);
+  }
 }
 
 // DIALOGS: shared modal keeps HTML simple.
-function showModal(html) { modalBody.innerHTML = `<div class="modal-inner">${html}</div>`; if (!modal.open) modal.showModal(); }
-function closeModal() { if (modal.open) modal.close(); }
-function modalTitle(title, subtitle = '') { return `<div class="modal-head"><div><h2>${escapeHTML(title)}</h2><p>${escapeHTML(subtitle)}</p></div><button class="modal-close" data-action="modal-close" aria-label="Close">×</button></div>`; }
+function showModal(html) {
+  modalBody.innerHTML = `<div class="modal-inner">${html}</div>`;
+  if (!modal.open) modal.showModal();
+}
+function closeModal() {
+  if (modal.open) modal.close();
+}
+function modalTitle(title, subtitle = '') {
+  return `<div class="modal-head"><div><h2>${escapeHTML(title)}</h2><p>${escapeHTML(subtitle)}</p></div><button class="modal-close" data-action="modal-close" aria-label="Close">×</button></div>`;
+}
 function openAuth(mode = 'login') {
   const register = mode === 'register';
   showModal(`${modalTitle(register ? 'Join the frequency.' : 'Welcome back.', register ? 'Your next favorite starts here.' : 'Pick up right where you left off.')}
@@ -611,6 +680,7 @@ function saveMixModal() {
     <button class="button">Save ${state.generated.tracks.length} tracks ↗</button></form>`);
 }
 
+// Store changes through the API, then refresh the affected view.
 async function favorite(id) {
   if (loginRequired()) return;
   const t = getTrack(id);
@@ -631,6 +701,7 @@ async function favorite(id) {
   });
   if (state.view === 'playlists' && state.libraryTab === 'favorites') await refreshLibrary();
 }
+// The player uses the preview URL from the music catalogue.
 function playTrack(id) {
   const t = getTrack(id);
   if (!t || !safeUrl(t.preview_url)) return notify('No 30-second preview is available for that track.', true);
@@ -667,10 +738,11 @@ document.querySelector('#play-button').addEventListener('click', () => {
 document.querySelector('#prev-button').addEventListener('click', () => nearbyTrack(-1));
 document.querySelector('#next-button').addEventListener('click', () => nearbyTrack(1));
 document.querySelector('#volume').addEventListener('input', e => audio.volume = Number(e.target.value) / 100);
-document.querySelector('#seek').addEventListener('input', e => { if (audio.duration) audio.currentTime = Number(e.target.value) * audio.duration / 100; });
+document.querySelector('#seek').addEventListener('input', e => {
+  if (audio.duration) audio.currentTime = Number(e.target.value) * audio.duration / 100;
+});
 
-// One click listener for ALL dynamically added buttons.
-// Mobile hamburger menu //
+// Mobile navigation
 const hamburgerButton = document.querySelector('#hamburger-button');
 const mobileMenu = document.querySelector('#mobile-menu');
 
@@ -706,10 +778,15 @@ document.addEventListener('keydown', event => {
   }
 });
 
+// Delegate clicks so buttons added by later views use the same handler.
 document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action],[data-nav]');
   if (!b) return;
-  if (b.dataset.nav) { event.preventDefault(); await loadView(b.dataset.nav); return; }
+  if (b.dataset.nav) {
+    event.preventDefault();
+    await loadView(b.dataset.nav);
+    return;
+  }
   const action = b.dataset.action, id = Number(b.dataset.id);
   try {
     if (action === 'modal-close') closeModal();
@@ -735,7 +812,10 @@ document.addEventListener('click', async event => {
     else if (action === 'favorite') await favorite(id);
     else if (action === 'add-track') await openAddTrack(id);
     else if (action === 'create-playlist') openPlaylistModal();
-    else if (action === 'library-tab') { state.libraryTab = b.dataset.tab; await library(); }
+    else if (action === 'library-tab') {
+      state.libraryTab = b.dataset.tab;
+      await library();
+    }
     else if (action === 'open-playlist') await playlistDetail(id);
     else if (action === 'edit-playlist') openPlaylistModal(state.detail);
     else if (action === 'invite-friend') inviteModal();
@@ -769,9 +849,14 @@ document.addEventListener('click', async event => {
       await api(`/invitations/${id}/respond`, { method: 'POST', body: JSON.stringify({ accept: b.dataset.accept === 'true' }) });
       notify('Playlist invitation updated.'); await refreshFriends();
     } else if (action === 'remove-friend') {
-      if (confirm('Remove this friend?')) { await api(`/friends/${id}`, { method: 'DELETE' }); await refreshFriends(); }
+      if (confirm('Remove this friend?')) {
+        await api(`/friends/${id}`, { method: 'DELETE' });
+        await refreshFriends();
+      }
     } else if (action === 'record-start') await startRecording();
-    else if (action === 'record-stop') { if (state.recorder?.state === 'recording') state.recorder.stop(); }
+    else if (action === 'record-stop') {
+      if (state.recorder?.state === 'recording') state.recorder.stop();
+    }
     else if (action === 'logout') {
       await api('/auth/logout', { method: 'POST' });
       state.user = null; state.favorites.clear(); state.playlists = [];
@@ -783,7 +868,9 @@ document.addEventListener('click', async event => {
       state.user = null; state.favorites.clear(); closeModal(); setAccountLabel(); await loadView('home');
       notify('Account deleted.');
     }
-  } catch (error) { notify(error.message, true); }
+  } catch (error) {
+    notify(error.message, true);
+  }
 });
 
 // Forms use the same listener rather than defining a new function for each modal.
@@ -818,12 +905,22 @@ document.addEventListener('submit', async event => {
       await api(`/playlists/${state.detail.id}/invite`, { method: 'POST', body: JSON.stringify({ username: data.username }) });
       closeModal(); notify('Collaboration invitation sent!');
     } else if (form.dataset.form === 'save-mix') {
-      const r = await api('/playlists', { method: 'POST', body: JSON.stringify({ name: data.name, description: `Generated from the ${state.mood} mood in ECHO Mix Lab.`, visibility: data.visibility }) });
+      const r = await api('/playlists', {
+        method: 'POST', body: JSON.stringify({
+          name: data.name,
+          description: `Generated from the ${state.mood} mood in ECHO Mix Lab.`,
+          visibility: data.visibility
+        })
+      });
       await api(`/playlists/${r.playlist.id}/tracks/bulk`, { method: 'POST', body: JSON.stringify({ tracks: state.generated.tracks }) });
       closeModal(); notify('Mix saved to your library!'); await playlistDetail(r.playlist.id);
     }
-  } catch (error) { notify(error.message, true); }
-  finally { if (submit) submit.disabled = false; }
+  } catch (error) {
+    notify(error.message, true);
+  }
+  finally {
+    if (submit) submit.disabled = false;
+  }
 });
 
 /*document.querySelector('#global-search').addEventListener('keydown', async event => {
@@ -843,7 +940,9 @@ document.addEventListener('change', async event => {
     await recognizeAudio(event.target.files[0], event.target.files[0].name);
   }
 });
-modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
+modal.addEventListener('click', event => {
+  if (event.target === modal) closeModal();
+});
 function setAccountLabel() {
   const b = document.querySelector('#account-button');
   b.textContent = state.user ? state.user.display_name[0].toUpperCase() : '↗';
@@ -851,8 +950,14 @@ function setAccountLabel() {
 }
 async function loadFavorites() {
   if (!state.user) return;
-  try { const data = await api('/favorites'); state.favorites = new Set(data.tracks.map(t => Number(t.id))); storeTracks(data.tracks); }
-  catch { state.favorites = new Set(); }
+  try {
+    const data = await api('/favorites');
+    state.favorites = new Set(data.tracks.map(t => Number(t.id)));
+    storeTracks(data.tracks);
+  }
+  catch {
+    state.favorites = new Set();
+  }
 }
 async function init() {
   try {

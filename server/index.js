@@ -25,48 +25,87 @@ if (!process.env.DATABASE_URL) {
 
 if (prod) app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(helmet({ contentSecurityPolicy: { directives: {
-  defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"],
-  imgSrc: ["'self'", 'https:', 'data:'], mediaSrc: ["'self'", 'https:', 'blob:'],
-  connectSrc: ["'self'"], objectSrc: ["'none'"], upgradeInsecureRequests: prod ? [] : null
-}} }));
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"],
+      imgSrc: ["'self'", 'https:', 'data:'], mediaSrc: ["'self'", 'https:', 'blob:'],
+      connectSrc: ["'self'"], objectSrc: ["'none'"], upgradeInsecureRequests: prod ? [] : null
+    }
+  }
+}));
 app.use(express.json({ limit: '35kb' }));
 app.use(cookieParser());
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 180, standardHeaders: 'draft-7', legacyHeaders: false }));
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60_000, limit: 25, standardHeaders: 'draft-7', legacyHeaders: false }));
+app.use('/api/auth', rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 25,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false
+}));
 
 // Protect cookie-authenticated actions against cross-origin requests.
 app.use('/api', (req, res, next) => {
   if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
     const origin = req.get('origin');
-    if (origin && (() => { try { return new URL(origin).host !== req.get('host'); } catch { return true; } })()) {
+    if (origin && (() => {
+      try {
+        return new URL(origin).host !== req.get('host');
+      } catch {
+        return true;
+      }
+    })()) {
       return res.status(403).json({ error: 'Cross-site request blocked.' });
     }
   }
   next();
 });
 
-function wrap(fn) { return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next); }
-function bad(res, text, status = 400) { return res.status(status).json({ error: text }); }
-function text(value, max = 100) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
-function int(value) { const n = Number(value); return Number.isSafeInteger(n) && n > 0 ? n : null; }
-function userPublic(row) { return { id: row.id, username: row.username, display_name: row.display_name, bio: row.bio, created_at: row.created_at }; }
+function wrap(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+function bad(res, text, status = 400) {
+  return res.status(status).json({ error: text });
+}
+function text(value, max = 100) {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+function int(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+function userPublic(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    display_name: row.display_name,
+    bio: row.bio,
+    created_at: row.created_at
+  };
+}
 function setLogin(res, user) {
   const token = jwt.sign({ id: user.id }, SECRET, { expiresIn: '7d' });
   res.cookie('echo_token', token, { httpOnly: true, secure: prod, sameSite: 'strict', maxAge: 7 * 86400000, path: '/' });
 }
+// A verified cookie identifies the account for the rest of the request.
 app.use('/api', (req, _res, next) => {
   req.userId = null;
-  try { req.userId = jwt.verify(req.cookies.echo_token || '', SECRET).id || null; } catch { /* guest */ }
+  try {
+    req.userId = jwt.verify(req.cookies.echo_token || '', SECRET).id || null;
+  } catch { /* guest */ }
   next();
 });
-function requireAuth(req, res, next) { if (!req.userId) return bad(res, 'Please log in to continue.', 401); next(); }
+// Private routes call this before reading or changing account data.
+function requireAuth(req, res, next) {
+  if (!req.userId) return bad(res, 'Please log in to continue.', 401);
+  next();
+}
 async function findUser(id) {
   const r = await pool.query('SELECT id, username, display_name, bio, created_at FROM users WHERE id=$1', [id]);
   return r.rows[0];
 }
 
-// ACCOUNT --------------------------------------------------------------------
+// ACCOUNT
 app.post('/api/auth/register', wrap(async (req, res) => {
   const username = text(req.body.username, 30).toLowerCase();
   const email = text(req.body.email, 255).toLowerCase();
@@ -93,7 +132,10 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   setLogin(res, user);
   res.json({ user: userPublic(user) });
 }));
-app.post('/api/auth/logout', (_req, res) => { res.clearCookie('echo_token', { httpOnly: true, secure: prod, sameSite: 'strict', path: '/' }); res.json({ ok: true }); });
+app.post('/api/auth/logout', (_req, res) => {
+  res.clearCookie('echo_token', { httpOnly: true, secure: prod, sameSite: 'strict', path: '/' });
+  res.json({ ok: true });
+});
 app.get('/api/auth/me', wrap(async (req, res) => res.json({ user: req.userId ? (await findUser(req.userId)) || null : null })));
 app.patch('/api/profile', requireAuth, wrap(async (req, res) => {
   const displayName = text(req.body.display_name, 60);
@@ -110,7 +152,7 @@ app.delete('/api/profile', requireAuth, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// MUSIC SEARCH: iTunes REST API -----------------------------------------------
+// MUSIC SEARCH: iTunes REST API
 app.get('/api/music/search', wrap(async (req, res) => {
   const query = text(req.query.q, 100);
   if (!query) return res.json({ tracks: [] });
@@ -133,7 +175,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 *
 app.get('/api/music/recognition-status', (_req, res) => res.json({ available: Boolean(process.env.AUDD_API_TOKEN) }));
 app.post('/api/music/recognize', requireAuth, upload.single('audio'), wrap(async (req, res) => {
   if (!process.env.AUDD_API_TOKEN) return bad(res, 'Music recognition requires an AUDD_API_TOKEN in your .env file.', 503);
-  if (!req.file || !/^audio\//.test(req.file.mimetype) && !['application/octet-stream','video/webm'].includes(req.file.mimetype)) return bad(res, 'Upload or record an audio clip.');
+  if (!req.file || !/^audio\//.test(req.file.mimetype) && !['application/octet-stream', 'video/webm'].includes(req.file.mimetype)) return bad(res, 'Upload or record an audio clip.');
   const form = new FormData();
   form.append('api_token', process.env.AUDD_API_TOKEN);
   form.append('return', 'apple_music,spotify');
@@ -143,13 +185,19 @@ app.post('/api/music/recognize', requireAuth, upload.single('audio'), wrap(async
   const result = await response.json();
   if (result.status !== 'success') return bad(res, 'Recognition service rejected this request. Check your AudD token.', 502);
   if (!result.result) return res.json({ recognized: false });
-  const recognized = { title: result.result.title, artist: result.result.artist, album: result.result.album };
+  const recognized = {
+    title: result.result.title,
+    artist: result.result.artist,
+    album: result.result.album
+  };
   let matches = [];
-  try { matches = await searchMusic(`${recognized.title} ${recognized.artist}`, 8); } catch { /* recognition still valid */ }
+  try {
+    matches = await searchMusic(`${recognized.title} ${recognized.artist}`, 8);
+  } catch { /* recognition still valid */ }
   res.json({ recognized: true, match: recognized, tracks: matches });
 }));
 
-// SAVED TRACKS ----------------------------------------------------------------
+// SAVED TRACKS
 app.get('/api/favorites', requireAuth, wrap(async (req, res) => {
   const r = await pool.query(`SELECT t.* FROM tracks t JOIN favorites f ON f.track_id=t.id
     WHERE f.user_id=$1 ORDER BY f.created_at DESC`, [req.userId]);
@@ -167,7 +215,7 @@ app.delete('/api/favorites/:id', requireAuth, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// PLAYLISTS: public search, personal CRUD, contributors -----------------------
+// PLAYLISTS: public search, personal CRUD, contributors
 const playlistSummary = `SELECT p.*, u.username AS owner_username,
   (SELECT COUNT(*)::int FROM playlist_tracks pt WHERE pt.playlist_id=p.id) AS track_count,
   (SELECT COUNT(*)::int FROM playlist_members pm WHERE pm.playlist_id=p.id) AS member_count
@@ -194,12 +242,17 @@ app.post('/api/playlists', requireAuth, wrap(async (req, res) => {
     VALUES ($1,$2,$3,$4) RETURNING *`, [req.userId, name, description, visibility]);
   res.status(201).json({ playlist: r.rows[0] });
 }));
+// Resolve the current account’s role on the requested playlist.
 async function permission(playlistId, userId) {
   const r = await pool.query(`SELECT p.*, EXISTS(SELECT 1 FROM playlist_members m WHERE m.playlist_id=p.id AND m.user_id=$2) AS is_member
     FROM playlists p WHERE p.id=$1`, [playlistId, userId || 0]);
   const p = r.rows[0];
   if (!p) return null;
-  return { ...p, is_owner: p.owner_id === userId, can_edit: p.owner_id === userId || p.is_member };
+  return {
+    ...p,
+    is_owner: p.owner_id === userId,
+    can_edit: p.owner_id === userId || p.is_member
+  };
 }
 app.get('/api/playlists/:id', wrap(async (req, res) => {
   const id = int(req.params.id);
@@ -252,8 +305,13 @@ app.post('/api/playlists/:id/tracks/bulk', requireAuth, wrap(async (req, res) =>
       await client.query('INSERT INTO playlist_tracks (playlist_id,track_id,added_by) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [p.id, track.id, req.userId]);
     }
     await client.query('COMMIT');
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { client.release(); }
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+  finally {
+    client.release();
+  }
   res.status(201).json({ ok: true, count: tracks.length });
 }));
 app.delete('/api/playlists/:id/tracks/:trackId', requireAuth, wrap(async (req, res) => {
@@ -267,7 +325,7 @@ app.delete('/api/playlists/:id/tracks/:trackId', requireAuth, wrap(async (req, r
   res.json({ ok: true });
 }));
 
-// FRIENDS ---------------------------------------------------------------------
+// FRIENDS
 app.get('/api/users/search', wrap(async (req, res) => {
   const q = text(req.query.q, 40);
   if (q.length < 2) return res.json({ users: [] });
@@ -307,16 +365,24 @@ app.post('/api/friends/requests/:id/respond', requireAuth, wrap(async (req, res)
     await client.query('BEGIN');
     const r = await client.query(`UPDATE friend_requests SET status=$1 WHERE id=$2 AND receiver_id=$3
       AND status='pending' RETURNING sender_id,receiver_id`, [accept ? 'accepted' : 'declined', int(req.params.id), req.userId]);
-    if (!r.rowCount) { await client.query('ROLLBACK'); return bad(res, 'Request not found.', 404); }
+    if (!r.rowCount) {
+      await client.query('ROLLBACK');
+      return bad(res, 'Request not found.', 404);
+    }
     if (accept) {
       const { sender_id, receiver_id } = r.rows[0];
       await client.query(`INSERT INTO friendships(user_a,user_b) VALUES($1,$2) ON CONFLICT DO NOTHING`,
-        [Math.min(sender_id,receiver_id), Math.max(sender_id,receiver_id)]);
+        [Math.min(sender_id, receiver_id), Math.max(sender_id, receiver_id)]);
     }
     await client.query('COMMIT');
     res.json({ ok: true });
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { client.release(); }
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+  finally {
+    client.release();
+  }
 }));
 app.delete('/api/friends/:id', requireAuth, wrap(async (req, res) => {
   const other = int(req.params.id);
@@ -325,7 +391,7 @@ app.delete('/api/friends/:id', requireAuth, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// COLLABORATIVE PLAYLIST INVITATIONS -----------------------------------------
+// COLLABORATIVE PLAYLIST INVITATIONS
 app.get('/api/invitations', requireAuth, wrap(async (req, res) => {
   const r = await pool.query(`SELECT i.id,i.playlist_id,p.name AS playlist_name,u.username AS inviter
     FROM playlist_invitations i JOIN playlists p ON p.id=i.playlist_id
@@ -354,19 +420,27 @@ app.post('/api/invitations/:id/respond', requireAuth, wrap(async (req, res) => {
     await client.query('BEGIN');
     const r = await client.query(`UPDATE playlist_invitations SET status=$1 WHERE id=$2
       AND invitee_id=$3 AND status='pending' RETURNING playlist_id`, [accept ? 'accepted' : 'declined', int(req.params.id), req.userId]);
-    if (!r.rowCount) { await client.query('ROLLBACK'); return bad(res, 'Invitation not found.', 404); }
+    if (!r.rowCount) {
+      await client.query('ROLLBACK');
+      return bad(res, 'Invitation not found.', 404);
+    }
     if (accept) await client.query('INSERT INTO playlist_members (playlist_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [r.rows[0].playlist_id, req.userId]);
     await client.query('COMMIT');
     res.json({ ok: true });
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { client.release(); }
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+  finally {
+    client.release();
+  }
 }));
 app.delete('/api/playlists/:id/leave', requireAuth, wrap(async (req, res) => {
   await pool.query('DELETE FROM playlist_members WHERE playlist_id=$1 AND user_id=$2', [int(req.params.id), req.userId]);
   res.json({ ok: true });
 }));
 
-// MUSIC DNA STATS: counts use real saved PostgreSQL data ----------------------
+// MUSIC DNA STATS: counts use real saved PostgreSQL data
 app.get('/api/dna', requireAuth, wrap(async (req, res) => {
   const [totals, genres, artists] = await Promise.all([
     pool.query(`SELECT
@@ -387,6 +461,7 @@ app.get('/api/dna', requireAuth, wrap(async (req, res) => {
   res.json({ totals: totals.rows[0], genres: genres.rows, artists: artists.rows });
 }));
 
+// Serve the browser assets, then fall back to the app shell for page navigation.
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 app.use((err, _req, res, _next) => {
@@ -397,6 +472,9 @@ app.use((err, _req, res, _next) => {
 
 if (require.main === module) {
   setupDatabase().then(() => app.listen(PORT, () => console.log(`ECHO listening at http://localhost:${PORT}`)))
-    .catch(error => { console.error('Database connection failed. Check PostgreSQL and DATABASE_URL.\n', error.message); process.exit(1); });
+    .catch(error => {
+      console.error('Database connection failed. Check PostgreSQL and DATABASE_URL.\n', error.message);
+      process.exit(1);
+    });
 }
 module.exports = app;

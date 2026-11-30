@@ -3,9 +3,11 @@ const assert = require('node:assert/strict');
 const { cleanTrack, validTrack, uniqueTracks, MOODS } = require('../server/music');
 
 test('normalises iTunes data for saving to PostgreSQL', () => {
-  const song = cleanTrack({ trackId: 123, trackName: 'First Light', artistName: 'Test Artist',
+  const song = cleanTrack({
+    trackId: 123, trackName: 'First Light', artistName: 'Test Artist',
     collectionName: 'Example', primaryGenreName: 'Pop', artworkUrl100: 'https://example.com/100x100bb.jpg',
-    previewUrl: 'https://example.com/clip.m4a', trackTimeMillis: 120000 });
+    previewUrl: 'https://example.com/clip.m4a', trackTimeMillis: 120000
+  });
   assert.equal(song.id, 123);
   assert.equal(song.genre, 'Pop');
   assert.equal(song.artwork, 'https://example.com/600x600bb.jpg');
