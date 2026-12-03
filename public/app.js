@@ -23,6 +23,8 @@ const state = {
 
 
 // Recent searches live in this browser and are reused by Discover.
+// saves the user's fve most recent searches in local storage 
+// allowing search history to remain availablle after refreshing
 function saveRecentSearch(query) {
   const search = query.trim();
 
@@ -44,6 +46,8 @@ function saveRecentSearch(query) {
   );
 }
 
+//displays most recent searches as clickable buttons, allowing 
+//users to repeat a previous search 
 function renderRecentSearches() {
   const list = document.querySelector('#recent-search-list');
 
@@ -66,6 +70,7 @@ function renderRecentSearches() {
 
 
 try {
+  //retrieves previously saved search hsitory from local storage
   const savedSearches = JSON.parse(
     localStorage.getItem('echoRecentSearches') || '[]'
   );
@@ -246,6 +251,7 @@ async function home() {
   }
 }
 
+//
 async function discover() {
   main.innerHTML = `${heading('THE GOOD STUFF', 'Discover your next favorite.', 'Search the live iTunes music catalogue, listen to previews, and save what you love.')}
     <div class="toolbar"><input id="discover-query" class="field" placeholder="Search songs, artists or albums..." value="${escapeHTML(state.search || '')}" aria-label="Music search query">
@@ -276,6 +282,8 @@ async function discover() {
   renderRecentSearches();
 }
 
+//retrieves music from the backend using the search query,
+//selected gentre and sorting preferences 
 async function searchDiscover() {
   //console.log("ECHO SEARCH FUNCTION IS RUNNING"); 
   const enteredQuery = document.querySelector('#discover-query')?.value.trim() || '';
@@ -366,6 +374,8 @@ async function playlistDetail(id) {
 }
 
 // Listening DNA renders the signed-in account’s music statistics.
+//displays the user's music DNA based on their saved songs, 
+//playlists, top artists and genre preferences 
 async function dna() {
   main.innerHTML = `${heading('THE SOUNDS THAT MAKE YOU', 'Your music DNA.', 'A personal snapshot of your taste, built from your saved songs and your own playlists.')}
     <div id="dna-content"></div>`;
@@ -764,6 +774,8 @@ hamburgerButton.addEventListener('click', () => {
   );
   hamburgerButton.textContent = isOpening ? '✕' : '☰';
 });
+
+//automatically closes the mobile menu after a navigation is selected 
 
 mobileMenu.addEventListener('click', event => {
   if (event.target.closest('[data-nav]')) {
